@@ -1,0 +1,39 @@
+# 파일: Dockerfile (저장소 루트)
+FROM node:24-slim
+WORKDIR /app
+COPY app/server.js ./server.js
+ARG APP_VERSION=dev
+ENV APP_VERSION=$APP_VERSION
+ENV PORT=3000
+EXPOSE 3000
+CMD ["node", "server.js"]
+
+# 파일: .github/workflows/build-push.yml
+name: build-push
+on:
+  push:
+    branches: [main]
+jobs:
+  push:
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: aws-actions/configure-aws-credentials@v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ap-northeast-2
+      - id: login
+        uses: aws-actions/amazon-ecr-login@v2.2.1
+      - uses: docker/setup-buildx-action@v4.4.1
+      - env:
+          ECR_REGISTRY: ${{ steps.login.outputs.registry }}
+          LAB_NO: ${{ vars.LAB_NO }}
+        run: |
+          short=$(echo "$GITHUB_SHA" | cut -c1-7)
+          docker buildx build --push \
+            --platform linux/arm64 --provenance=false \
+            --build-arg APP_VERSION="$short" \
+            --tag "$ECR_REGISTRY/lab${LAB_NO}-app:${short}" .
